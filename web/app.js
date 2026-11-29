@@ -397,18 +397,14 @@ function setStatus() {
   $('#yearInput').value = gameYear();
   $('#yearHint').textContent = !F.year && META?.game_year ? `${gameDateText()} · ${t('detected')}` : '';
 }
-// competitions: pick several (e.g. Série C + Série D); suggestions follow the chosen nation/continent
+// competitions: pick several (e.g. Série C + Série D) from the search box; nothing is pre-suggested
 function fillLeagues() {
-  const all = {}, near = {};
-  ALL.forEach(p => { if (!p.league) return; all[p.league] = (all[p.league] || 0) + 1;
-    if ((!F.nat || p.nation === F.nat) && (!F.cont || p.continent === F.cont)) near[p.league] = (near[p.league] || 0) + 1; });
+  const all = {};
+  ALL.forEach(p => { if (p.league) all[p.league] = (all[p.league] || 0) + 1; });
   F.leagues = F.leagues.filter(l => all[l]);
-  $('#leagueList').innerHTML = Object.keys(all).sort((a, b) => a.localeCompare(b)).map(l => `<option value="${esc(l)}">${fmt(all[l])}</option>`).join('');
+  LEAGUES = Object.entries(all).sort((a, b) => b[1] - a[1]);
   $('#leagueSel').innerHTML = F.leagues.map(l => `<button class="on" data-v="${esc(l)}">${esc(l)} ✕</button>`).join('');
-  const sugg = Object.keys(near).filter(l => !F.leagues.includes(l)).sort((a, b) => near[b] - near[a]).slice(0, 6);
-  $('#leagueSugg').innerHTML = sugg.map(l => `<button data-v="${esc(l)}">+ ${esc(l)}<span class="n">${fmt(near[l])}</span></button>`).join('');
   $$('#leagueSel button').forEach(b => b.onclick = () => { F.leagues = F.leagues.filter(x => x !== b.dataset.v); fillLeagues(); apply(); });
-  $$('#leagueSugg button').forEach(b => b.onclick = () => addLeague(b.dataset.v));
 }
 function addLeague(l) { if (l && !F.leagues.includes(l)) { F.leagues = [...F.leagues, l]; F.sit = F.sit === 'free' ? 'all' : F.sit; } fillLeagues(); sync(); apply(); }
 function fillNations() {
@@ -454,7 +450,33 @@ function sync() {
 $('#q').oninput = e => { F.q = e.target.value; debounced(); };
 $('#yearInput').oninput = e => { F.year = +e.target.value || null; $('#yearHint').textContent = ''; debounced(); };
 $('#nat').onchange = e => { F.nat = e.target.value; fillLeagues(); sync(); apply(); };
-$('#leagueIn').onchange = e => { const v = e.target.value.trim(); e.target.value = ''; if ([...$('#leagueList').options].some(o => o.value === v)) addLeague(v); };
+// themed combobox (the native datalist popup ignores the app theme)
+let LEAGUES = [], leagueAct = 0;
+function leagueMenu(open) {
+  const menu = $('#leagueMenu'), inp = $('#leagueIn');
+  if (!open) { menu.classList.remove('on'); inp.setAttribute('aria-expanded', 'false'); return; }
+  const q = norm(inp.value.trim());
+  const items = LEAGUES.filter(([l]) => !F.leagues.includes(l) && (!q || norm(l).includes(q))).slice(0, 60);
+  leagueAct = Math.min(leagueAct, Math.max(0, items.length - 1));
+  const mark = l => { if (!q) return esc(l); const i = norm(l).indexOf(q); return esc(l.slice(0, i)) + '<mark>' + esc(l.slice(i, i + q.length)) + '</mark>' + esc(l.slice(i + q.length)); };
+  menu.innerHTML = items.length ? items.map(([l, n], i) => `<button type="button" class="mi ${i === leagueAct ? 'act' : ''}" role="option" data-v="${esc(l)}"><span>${mark(l)}</span><span class="n">${fmt(n)}</span></button>`).join('')
+    : `<div class="mempty">${esc(t('noLeague'))}</div>`;
+  menu.querySelectorAll('.mi').forEach(b => {
+    b.onmousedown = e => e.preventDefault();          // keep focus in the input
+    b.onclick = () => { inp.value = ''; addLeague(b.dataset.v); leagueMenu(true); };
+  });
+  menu.classList.add('on'); inp.setAttribute('aria-expanded', 'true');
+  menu.querySelector('.mi.act')?.scrollIntoView({block: 'nearest'});
+}
+$('#leagueIn').onfocus = () => { leagueAct = 0; leagueMenu(true); };
+$('#leagueIn').oninput = () => { leagueAct = 0; leagueMenu(true); };
+$('#leagueIn').onblur = () => leagueMenu(false);
+$('#leagueIn').onkeydown = e => {
+  const items = [...$('#leagueMenu').querySelectorAll('.mi')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); leagueAct = (leagueAct + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length); leagueMenu(true); }
+  else if (e.key === 'Enter' && items[leagueAct]) { e.preventDefault(); items[leagueAct].click(); }
+  else if (e.key === 'Escape') { e.stopPropagation(); e.target.value = ''; e.target.blur(); }
+};
 $('#leagueClear').onclick = () => { F.leagues = []; fillLeagues(); apply(); };
 $('#wageMax').oninput = e => { F.wageMax = +e.target.value > 0 ? Math.round(fromCur(+e.target.value, true)) : 0; debounced(); };
 $('#clauseMax').oninput = e => { F.clauseMax = +e.target.value > 0 ? Math.round(fromCur(+e.target.value)) : 0; sync(); debounced(); };

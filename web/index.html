@@ -44,8 +44,9 @@
       <div class="hint" data-i18n="roleHint"></div></div>
 
     <div class="blk"><div class="lbl"><span data-i18n="league"></span><button class="link" id="leagueClear" data-i18n="clear"></button></div>
-      <input class="leaguein" id="leagueIn" list="leagueList" autocomplete="off"><datalist id="leagueList"></datalist>
-      <div class="quick" id="leagueSel"></div><div class="quick sugg" id="leagueSugg"></div>
+      <div class="combo"><input class="leaguein" id="leagueIn" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="leagueMenu">
+        <div class="menu" id="leagueMenu" role="listbox"></div></div>
+      <div class="quick" id="leagueSel"></div>
       <div class="hint" data-i18n="leagueHint"></div></div>
 
     <div class="blk"><div class="lbl" data-i18n="continent"></div><div class="quick cont" id="contQuick"></div></div>
