@@ -24,6 +24,7 @@ class FakeReader(fmreader.FMReader):
     def __init__(self, mem=None, clubs=None):  # noqa: D107 - no OpenProcess
         self.mem = mem or {}
         self._clubs = {}
+        self._leagues = {}
         self._club_names = clubs or {}
 
     def read(self, addr, size):
@@ -138,6 +139,7 @@ class TestLoans(unittest.TestCase):
         p = player()
         r._loans([BASE + 0x5000, BASE + 0x6000], {p_addr: (p, 0, 0)})
         self.assertEqual(p.loan_club, 'Avaí')
+        self.assertEqual(p.league, '')   # no division object in the fake memory
 
 if __name__ == '__main__':
     unittest.main()

@@ -15,7 +15,7 @@ const RADAR = {
   gk:    [['ax_reflexes',[21,19]],['ax_handling',[11,33]],['ax_aerial',[12,13,39]],['ax_distribution',[15,16,7]],
           ['ax_mental',[53,18,52,20]],['ax_physical',[46,36,50]]],
 };
-const DEF = {q:'',sit:'free',cont:'',nat:'',sex:'M',foot:'',pos:[],posMin:15,ca:[0,200],pa:[0,200],gap:[0,120],age:[15,40],
+const DEF = {q:'',sit:'free',leagues:[],cont:'',nat:'',sex:'M',foot:'',pos:[],posMin:15,ca:[0,200],pa:[0,200],gap:[0,120],age:[15,40],
              year:null,sort:'ca',dir:-1,theme:null,lang:null,role:'',list:'',cur:null,per:null,cost:[],wageMax:0,clauseMax:0};
 // ready-made lists: filter overrides + an extra rule
 const ALL_RANGES = {ca: [0, 200], pa: [0, 200], gap: [0, 120]};
@@ -48,6 +48,7 @@ if (!['','L','R','B'].includes(F.foot)) F.foot = '';
 let FAV = new Set(store('fav') || []);
 let ALL = [], VIEW = [], BASE = [], META = null, shown = 0, lastErr = null, BY_UID = new Map(), GROUPS = {};
 if (!ROLE_BY_ID[F.role]) F.role = ''; if (!LISTS[F.list]) F.list = '';
+if (!Array.isArray(F.leagues)) F.leagues = [];
 if (!Array.isArray(F.cost)) F.cost = []; F.cost = F.cost.filter(c => COSTS.includes(c)); if (F.sort === 'bargain') F.sort = 'value';
 const PAGE = 200;
 
@@ -112,7 +113,7 @@ function applyLang() {
   $$('[data-i18n-ph]').forEach(el => el.placeholder = t(el.dataset.i18nPh) + '  ( / )');
   $$('[data-i18n-title]').forEach(el => el.title = t(el.dataset.i18nTitle));
   $('#lang').textContent = LANG() === 'pt' ? 'PT' : 'EN';
-  buildSit(); buildPitch();
+  buildSit(); buildPitch(); $('#leagueIn').placeholder = t('leaguePh'); if (ALL.length) fillLeagues();
   $('#cost').innerHTML = COSTS.map(c => `<button data-v="${c}">${esc(t('cost_' + c))}</button>`).join('');
   $$('#cost button').forEach(b => b.onclick = () => { const c = b.dataset.v; F.cost = F.cost.includes(c) ? F.cost.filter(x => x !== c) : [...F.cost, c]; F.list = ''; sync(); apply(); });
   $('#role').innerHTML = `<option value="">${esc(t('anyRole'))}</option>` + ROLES.map(r => `<option value="${r.id}">${esc(roleName(r.id))}</option>`).join('');
@@ -180,6 +181,7 @@ function apply() {
       p.gap = p.pa - p.ca; p.age = p.birth_year ? ano - p.birth_year : 0; p.value = valueScore(p); p.est = estValue(p);
       cnt.all++; BASE.push(p); VIEW.push(p); continue;
     }
+    if (F.leagues.length && !F.leagues.includes(p.league)) continue;
     if (F.cont && p.continent !== F.cont) continue;
     if (F.nat && p.nation !== F.nat) continue;
     if ((F.sex === 'M' && p.female) || (F.sex === 'F' && !p.female)) continue;
@@ -220,7 +222,7 @@ function apply() {
   shown = PAGE; render(); kpis(); countFilters(); store('filters', F);
 }
 function countFilters() {
-  let n = 0; if (F.role) n++; if (F.list) n++; if (F.cost.length) n++; if (F.wageMax) n++; if (F.clauseMax) n++; if (F.sit !== 'all') n++; if (F.cont) n++; if (F.nat) n++; if (F.sex) n++; if (F.foot) n++; if (F.pos.length) n++; if (F.q) n++;
+  let n = 0; if (F.role) n++; if (F.list) n++; if (F.cost.length) n++; if (F.wageMax) n++; if (F.clauseMax) n++; if (F.sit !== 'all') n++; if (F.leagues.length) n++; if (F.cont) n++; if (F.nat) n++; if (F.sex) n++; if (F.foot) n++; if (F.pos.length) n++; if (F.q) n++;
   RANGES.forEach(([, k, , mn, mx]) => { if (F[k][0] !== mn || F[k][1] !== mx) n++; });
   $('#fcount').textContent = n;
 }
@@ -395,6 +397,20 @@ function setStatus() {
   $('#yearInput').value = gameYear();
   $('#yearHint').textContent = !F.year && META?.game_year ? `${gameDateText()} · ${t('detected')}` : '';
 }
+// competitions: pick several (e.g. Série C + Série D); suggestions follow the chosen nation/continent
+function fillLeagues() {
+  const all = {}, near = {};
+  ALL.forEach(p => { if (!p.league) return; all[p.league] = (all[p.league] || 0) + 1;
+    if ((!F.nat || p.nation === F.nat) && (!F.cont || p.continent === F.cont)) near[p.league] = (near[p.league] || 0) + 1; });
+  F.leagues = F.leagues.filter(l => all[l]);
+  $('#leagueList').innerHTML = Object.keys(all).sort((a, b) => a.localeCompare(b)).map(l => `<option value="${esc(l)}">${fmt(all[l])}</option>`).join('');
+  $('#leagueSel').innerHTML = F.leagues.map(l => `<button class="on" data-v="${esc(l)}">${esc(l)} ✕</button>`).join('');
+  const sugg = Object.keys(near).filter(l => !F.leagues.includes(l)).sort((a, b) => near[b] - near[a]).slice(0, 6);
+  $('#leagueSugg').innerHTML = sugg.map(l => `<button data-v="${esc(l)}">+ ${esc(l)}<span class="n">${fmt(near[l])}</span></button>`).join('');
+  $$('#leagueSel button').forEach(b => b.onclick = () => { F.leagues = F.leagues.filter(x => x !== b.dataset.v); fillLeagues(); apply(); });
+  $$('#leagueSugg button').forEach(b => b.onclick = () => addLeague(b.dataset.v));
+}
+function addLeague(l) { if (l && !F.leagues.includes(l)) { F.leagues = [...F.leagues, l]; F.sit = F.sit === 'free' ? 'all' : F.sit; } fillLeagues(); sync(); apply(); }
 function fillNations() {
   // continents (names come from the game, in its language), biggest first
   const k = {}; ALL.forEach(p => { if (p.continent) k[p.continent] = (k[p.continent] || 0) + 1; });
@@ -402,6 +418,7 @@ function fillNations() {
   $('#contQuick').innerHTML = ['', ...Object.keys(k).sort((a, b) => k[b] - k[a])]
     .map(n => `<button data-v="${esc(n)}">${esc(n || t('all'))}${n ? `<span class="n">${fmt(k[n])}</span>` : ''}</button>`).join('');
   $$('#contQuick button').forEach(b => b.onclick = () => { F.cont = b.dataset.v; F.nat = ''; fillNations(); apply(); });
+  fillLeagues();
   const c = {}; ALL.forEach(p => { if (p.nation && (!F.cont || p.continent === F.cont)) c[p.nation] = (c[p.nation] || 0) + 1; });
   if (F.nat && !c[F.nat]) F.nat = '';
   $('#nat').innerHTML = `<option value="">${esc(t('allNations'))}</option>` + Object.keys(c).sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}">${esc(n)} · ${fmt(c[n])}</option>`).join('');
@@ -436,7 +453,9 @@ function sync() {
 }
 $('#q').oninput = e => { F.q = e.target.value; debounced(); };
 $('#yearInput').oninput = e => { F.year = +e.target.value || null; $('#yearHint').textContent = ''; debounced(); };
-$('#nat').onchange = e => { F.nat = e.target.value; sync(); apply(); };
+$('#nat').onchange = e => { F.nat = e.target.value; fillLeagues(); sync(); apply(); };
+$('#leagueIn').onchange = e => { const v = e.target.value.trim(); e.target.value = ''; if ([...$('#leagueList').options].some(o => o.value === v)) addLeague(v); };
+$('#leagueClear').onclick = () => { F.leagues = []; fillLeagues(); apply(); };
 $('#wageMax').oninput = e => { F.wageMax = +e.target.value > 0 ? Math.round(fromCur(+e.target.value, true)) : 0; debounced(); };
 $('#clauseMax').oninput = e => { F.clauseMax = +e.target.value > 0 ? Math.round(fromCur(+e.target.value)) : 0; sync(); debounced(); };
 $('#role').onchange = e => { F.role = e.target.value; if (F.role) { F.sort = 'role'; F.dir = -1; } else if (F.sort === 'role') F.sort = 'ca'; sync(); apply(); };
@@ -470,12 +489,13 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); }
 });
 
-// ---------- boot (URL params win: ?lang=en|pt&theme=dark|light&sit=<situation>&q=<search>&cont=<continent>&list=<ready-made list>&role=<role id>&photos=0&p=<uid>&xi=<club>&form=<formation>&cmp=<uid,uid>)
+// ---------- boot (URL params win: ?lang=en|pt&theme=dark|light&sit=<situation>&q=<search>&cont=<continent>&league=<competition, repeatable>&list=<ready-made list>&role=<role id>&photos=0&p=<uid>&xi=<club>&form=<formation>&cmp=<uid,uid>)
 if (URLP.get('lang')) F.lang = URLP.get('lang') === 'pt' ? 'pt' : 'en';
 if (!F.lang) F.lang = (navigator.language || 'en').toLowerCase().startsWith('pt') ? 'pt' : 'en';
 if (SIT.some(s => s[0] === URLP.get('sit'))) F.sit = URLP.get('sit');
 if (URLP.has('q')) F.q = URLP.get('q');
 if (URLP.has('cont')) F.cont = URLP.get('cont');
+if (URLP.getAll('league').length) F.leagues = URLP.getAll('league');
 if (LISTS[URLP.get('list')]) Object.assign(F, LISTS[URLP.get('list')], {list: URLP.get('list')});
 if (ROLE_BY_ID[URLP.get('role')]) { F.role = URLP.get('role'); F.sort = 'role'; F.dir = -1; }
 if (URLP.get('theme')) F.theme = URLP.get('theme') === 'light' ? 'light' : 'dark';

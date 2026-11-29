@@ -95,7 +95,7 @@ start date at `+0x4C` — the others keep the `1/1/1900` placeholder. Checked on
 |---|---|
 | `+0x0C`, `+0x10` | club unique ID |
 | `+0x30` | names block: `+0xC0` full name, `+0xC8` short name. The same pointer leads to the finances block (`->+0x150`, balance at `+0x0C`, GBP). |
-| `+0x50` / `+0x60` | current / previous division (competition: `+0x40` name, `+0x48` short name) |
+| `+0x50` / `+0x60` | current / previous division (competition: `+0x40` name, `+0x48` short name) — used for the competition filter; a player on loan gets the competition of the loan club |
 | `+0x78` | stadium (`+0x40` name) |
 
 ### Nation

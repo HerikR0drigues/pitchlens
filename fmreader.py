@@ -42,6 +42,7 @@ C_CLAUSES = 0x68        # vector begin/end of 8-byte clauses [int32 value][uint1
 CLAUSE_RELEASE = (0x10, 0x12)   # minimum fee release clause (foreign clubs / domestic clubs)
 CLUB_UID = 0x0C
 CLUB_NAMES = 0x30       # -> block: +0xC0 full name, +0xC8 short name
+CLUB_DIVISION = 0x50    # -> current competition (+0x40 name in the game's language, e.g. 'Brasileirão - Série C')
 N_NAME, N_CODE = 0x18, 0x28
 N_CONTINENT = 0xF0      # Nation -> Continent (+0x18 name in the game's language, e.g. 'América do Sul')
 P_POS = -0x138          # 15 bytes: familiarity 1..20 per position (order in POSITIONS)
@@ -155,6 +156,7 @@ class Player:
     squad: int = 0        # squad status code (see C_SQUAD)
     loan_club: str = ''   # club the player is on loan at right now ('' = not on loan)
     continent: str = ''   # continent of the nationality, in the game's language
+    league: str = ''      # competition of the club he plays for (the loan club when on loan)
 
 
 class FMReader:
@@ -167,6 +169,7 @@ class FMReader:
         self._strcache: dict[int, str] = {}
         self._nations: dict[int, tuple[str, str]] = {}
         self._clubs: dict[int, tuple[int, str]] = {}
+        self._leagues: dict[int, str] = {}
 
     def close(self) -> None:
         if self.h:
@@ -277,6 +280,15 @@ class FMReader:
                 self._nations[p] = ('', '', '')
         return self._nations[p]
 
+    def league(self, club: int) -> str:
+        """Name of the competition a club plays in ('' when unknown)."""
+        if not _is_ptr(club):
+            return ''
+        if club not in self._leagues:
+            div = self.q(club + CLUB_DIVISION)
+            self._leagues[club] = self.rstr(self.q(div + 0x40)) if _is_ptr(div) else ''
+        return self._leagues[club]
+
     def club(self, p: int) -> tuple[int, str]:
         if not _is_ptr(p):
             return (0, '')
@@ -374,6 +386,7 @@ class FMReader:
                               bool(d[o + P_FLAGS] & 0x10),
                               list(d[o + P_POS:o + P_POS + 15]), attrs, preferred_foot(attrs)))
             out[-1].wage, out[-1].release, out[-1].squad, out[-1].continent = wage, release, squad, cont
+            out[-1].league = self.league(club_ptr)
             by_addr[a] = (out[-1], con, club_ptr)
         game = _game_date(starts)
         self._pre_contracts(contracts, by_addr, game)
@@ -399,7 +412,8 @@ class FMReader:
             hit = by_addr.get(struct.unpack_from('<Q', d, L_PLAYER)[0])
             year = struct.unpack_from('<H', d, L_START + 2)[0]
             if hit and 2000 <= year < 2200:
-                hit[0].loan_club = self.club(struct.unpack_from('<Q', d, L_CLUB)[0])[1]
+                loan_club = struct.unpack_from('<Q', d, L_CLUB)[0]
+                hit[0].loan_club, hit[0].league = self.club(loan_club)[1], self.league(loan_club)
 
     def _pre_contracts(self, contracts: list[int], by_addr: dict, game: dict) -> None:
         """A player can have a second contract object that starts in the future. When its club is not
