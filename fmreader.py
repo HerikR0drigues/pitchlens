@@ -16,6 +16,10 @@ from dataclasses import dataclass, asdict
 # ---------------------------------------------------------------- offsets
 MODULE = 'game_plugin.dll'
 RVA_PLAYER_VTABLE = 0x4E89908          # FM27 27.0.x (Steam) - see docs/TECHNICAL.md
+# A second player class (~6k players, e.g. some veterans and many free agents) has the same fields after the vtable
+# but an extra 0xF8-byte block before it, so CA/PA, attributes and positions sit 0xF8 bytes further back.
+RVA_PLAYER_VARIANT = 0x50EB158
+VARIANT_SHIFT = 0xF8
 RVA_CONTRACT_VTABLE = 0x4C5DFA8        # contracts (also pre-contracts / future renewals)
 RVA_LOAN_VTABLE = 0x4F2A0F8            # loan records (current loans, past loans and offers)
 L_PLAYER, L_CLUB, L_START = 0x08, 0x10, 0x4C   # loan: player, club the player is loaned to, start date (1900 = not active)
@@ -312,11 +316,13 @@ class FMReader:
         vt = self.module_base + RVA_PLAYER_VTABLE
         cvt = struct.pack('<Q', self.module_base + RVA_CONTRACT_VTABLE)
         lvt = struct.pack('<Q', self.module_base + RVA_LOAN_VTABLE)
-        hits = self.find_many([struct.pack('<Q', vt), cvt, lvt])
+        avt = struct.pack('<Q', self.module_base + RVA_PLAYER_VARIANT)
+        hits = self.find_many([struct.pack('<Q', vt), cvt, lvt, avt])
         if len(hits[struct.pack('<Q', vt)]) <= 20000:
             vt = self.discover_vtable()
-            hits = self.find_many([struct.pack('<Q', vt), cvt, lvt])
+            hits = self.find_many([struct.pack('<Q', vt), cvt, lvt, avt])
         self.loan_objs = hits[lvt]
+        self.variant_objs = hits[avt]
         return vt, hits[struct.pack('<Q', vt)], hits[cvt]
 
     def discover_vtable(self, sample_bytes: int = 256 << 20) -> int:
@@ -350,16 +356,18 @@ class FMReader:
         by_addr: dict[int, tuple[Player, int, int]] = {}  # player addr -> (player, current contract, current club)
         out: list[Player] = []
         starts: collections.Counter[tuple[int, int]] = collections.Counter()
-        pre = -P_POS
-        for a in objs:
+        jobs = [(a, 0) for a in objs] + [(a, VARIANT_SHIFT) for a in getattr(self, 'variant_objs', [])]
+        for a, shift in jobs:
+            pre = -P_POS + shift                      # bytes read before the vtable
             d = self.read(a - pre, pre + 0xB0)
             if len(d) < pre + 0xB0:
                 continue
             o = pre
+            b = o - shift                             # base for the fields stored before the vtable
             uid, uid2 = struct.unpack_from('<II', d, o + P_UID)
             if uid != uid2 or uid == 0:
                 continue
-            ca, pa = struct.unpack_from('<hh', d, o + P_CA)
+            ca, pa = struct.unpack_from('<hh', d, b + P_CA)
             q = lambda off: struct.unpack_from('<Q', d, o + off)[0]
             first, second = self.name_entry(q(P_FIRST)), self.name_entry(q(P_SECOND))
             common = self.name_entry(q(P_COMMON))
@@ -380,11 +388,11 @@ class FMReader:
                     sday, syear = struct.unpack_from('<HH', cd, C_START)
                     if 1990 < syear < 2200:
                         starts[(syear, sday & 0x1FF)] += 1
-            attrs = [(v + 2) // 5 for v in d[o + P_ATTR:o + P_ATTR + 54]]
+            attrs = [(v + 2) // 5 for v in d[b + P_ATTR:b + P_ATTR + 54]]
             out.append(Player(uid, common or f'{first} {second}'.strip(), ca, pa, nat, natc, byear, bday,
                               cname, cuid, cyear, cday, not _is_ptr(con), bool(st & 1), bool(st & 2),
                               bool(d[o + P_FLAGS] & 0x10),
-                              list(d[o + P_POS:o + P_POS + 15]), attrs, preferred_foot(attrs)))
+                              list(d[b + P_POS:b + P_POS + 15]), attrs, preferred_foot(attrs)))
             out[-1].wage, out[-1].release, out[-1].squad, out[-1].continent = wage, release, squad, cont
             out[-1].league = self.league(club_ptr)
             by_addr[a] = (out[-1], con, club_ptr)

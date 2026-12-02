@@ -66,6 +66,13 @@ Offsets are relative to the object start (where the vtable pointer is).
 | `+0x88` | uint16 + uint16 | date of birth (day of year, year) |
 | `+0xA8` | ptr | contract (**NULL = free agent**) |
 
+### Player variant — vtable `game_plugin.dll + 0x50EB158`
+
+About 6k players (some veterans, many free agents) use a second class. Everything **after** the vtable is identical
+(UID, flags, names, nation, birth date, contract), but an extra `0xF8`-byte block sits before it, so CA/PA,
+attributes and position familiarity are `0xF8` bytes further back (positions at `-0x230`, attributes at `-0x221`,
+CA/PA at `-0x11C`). Found because two players in the author's squad were missing from the list.
+
 ### Contract — vtable `game_plugin.dll + 0x4C5DFA8`
 
 | Offset | Field |
